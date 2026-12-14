@@ -15,7 +15,8 @@ Avant toute technique : comprendre pourquoi refaire l'existant, fixer les règle
 | Quels documents figer, et quand ? | Produit, juridique | facture au numéro, devis à l'envoi |
 | Que veut dire « ne plus changer » ? | Juridique | le fichier, gardé 10 ans (à confirmer) |
 | Et la facture électronique ? | Comptabilité | Factur-X à anticiper |
-| Combien de pages ? Quel pic ? | Data, ops | 500 au plus ; 5 fois le débit moyen |
+| Combien de pages ? | Data | 500 au plus |
+| Quel pic en fin de mois ? | Data, ops | 40 % des factures en 2 jours |
 | Un sous-total reporté par page ? | Produit | non |
 
 ## 2. Architecture et arbitrages
@@ -27,7 +28,7 @@ flowchart LR
     subgraph AWS
         API["API NestJS"]
         DB[("PostgreSQL<br/>copies figées, statuts")]
-        QUEUE[["File SQS"]]
+        QUEUE[["Files SQS"]]
         DLQ[["File des échecs<br/>→ alerte"]]
         subgraph FARGATE["ECS Fargate"]
             WORKER["Worker NestJS<br/>données → HTML"]
@@ -53,7 +54,7 @@ flowchart LR
 3. **Convertir** : Gotenberg produit le PDF ; le worker le verrouille dans S3 et marque le document prêt.
 4. **Télécharger** : le front suit le statut auprès de l'API, puis télécharge le PDF par un lien signé.
 
-**Tenir la charge** : 10 000 PDF par jour sur dix heures font 1,4 par seconde au pic supposé. Chrome rend 12 pages en 0,25 s sur un poste de dev : deux conteneurs Gotenberg suffisent, même trois fois plus lents.
+**Tenir la charge** : 10 000 PDF par jour, sur une journée de dix heures, font 0,3 par seconde. Mais si 40 % des 300 000 PDF du mois partent sur les deux derniers jours, chacun en compte 60 000, et l'heure de pointe, supposée double de la moyenne, 3,3 par seconde. Limité à 2 vCPU sur un poste de dev, Gotenberg convertit 12 pages en 0,3 s ; supposé trois fois plus lent sur Fargate, il met près d'une seconde par PDF. Il faut donc 3 à 4 conteneurs à ce pic, 1 ou 2 le reste du mois, et une trentaine au pic à dix fois le volume.
 
 ### Décision 1 : rendre hors de l'API, avec une file et Gotenberg
 
@@ -64,7 +65,7 @@ Un rendu lourd ne doit gêner personne, et une petite équipe l'opère. Options 
 - **Un worker avec puppeteer-cluster** : tout en TypeScript, un service de moins, avec pool et relances ; mais l'image Chromium est à nous, sans plafond de mémoire, redémarrage préventif ni PDF/A.
 - **Retenue : un worker et Gotenberg**, chacun dans son conteneur sur ECS Fargate. Gotenberg gère Chromium par configuration (redémarrage préventif, plafond de mémoire, délais), produit du PDF/A et du Factur-X, et tourne à l'identique en local, où docker compose lance toute la chaîne avec S3 et SQS émulés.
 
-La file absorbe le pic : un message n'en sort qu'après succès, une relance repart du HTML rangé, et des échecs répétés lèvent une alerte. Pour grossir, on ajoute des conteneurs ; les gros documents (450 pages : 14 à 42 s) peuvent avoir leur file. Gotenberg est en Go, mais on consomme son image sans écrire de Go.
+La file absorbe le pic : un message n'en sort qu'après succès, une relance repart du HTML rangé, et des échecs répétés lèvent une alerte. ECS ajuste le nombre de workers et de Gotenberg aux messages en attente, et une action planifiée en ajoute avant chaque fin de mois. Les gros documents et les envois groupés ont leur propre file, servie par des conteneurs de 8 Go (451 pages : 13 s et 3,5 Go de mémoire mesurés) : un PDF attendu à l'écran ne patiente pas derrière eux. Pour grossir, on relève le plafond de conteneurs ; SQS et S3 suivent sans changement. Gotenberg est en Go, mais on consomme son image sans écrire de Go.
 
 **Ce qu'on sacrifie** : un service de plus à opérer, le contrôle fin de Puppeteer, un PDF instantané.
 
