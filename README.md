@@ -15,7 +15,21 @@ npm run typecheck   # la vérification des types
 npm run sample      # écrit out/sample-invoice.html, une facture de 300 lignes
 ```
 
-Pour voir le PDF : ouvrir `out/sample-invoice.html` dans Chrome, puis Imprimer > Enregistrer au format PDF, en décochant « En-têtes et pieds de page ». En production, Gotenberg fait cette conversion avec le même moteur, Chromium.
+Pour obtenir le PDF avec Gotenberg, le convertisseur prévu en production, il faut Docker. Lancer Gotenberg :
+
+```bash
+docker run --rm -p 3000:3000 gotenberg/gotenberg:9
+```
+
+Puis, dans un autre terminal, lui envoyer la page. Il attend un fichier nommé `index.html` :
+
+```bash
+curl --request POST http://localhost:3000/forms/chromium/convert/html --form "files=@out/sample-invoice.html;filename=index.html" --form preferCssPageSize=true -o out/sample-invoice.pdf
+```
+
+Sous Windows PowerShell, taper `curl.exe` au lieu de `curl`. Le PDF obtenu fait 12 pages A4.
+
+Sans Docker : ouvrir `out/sample-invoice.html` dans Chrome, puis Imprimer > Enregistrer au format PDF, en décochant « En-têtes et pieds de page ».
 
 ## Utilisation
 
